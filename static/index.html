@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScreenBlanket Wallpapers</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--text:#eceef3;--mute:#8d94a5;--accent:#6ea8ff;--danger:#ff6b6b}
+  @media (prefers-color-scheme: light){:root{--bg:#f4f5f8;--card:#fff;--line:#dfe2e9;--text:#16181d;--mute:#667085;--accent:#2563eb;--danger:#dc2626}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:20px 16px 0;max-width:1100px;margin:0 auto}
+  h1{margin:0 0 14px;font-size:22px}
+  nav{display:flex;gap:6px;border-bottom:1px solid var(--line)}
+  nav button{background:none;border:0;color:var(--mute);padding:10px 16px;font:inherit;cursor:pointer;border-bottom:2px solid transparent}
+  nav button.on{color:var(--text);border-color:var(--accent)}
+  main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+  section{display:none}section.on{display:block}
+  .drop{border:2px dashed var(--line);border-radius:14px;padding:40px 16px;text-align:center;color:var(--mute);cursor:pointer;background:var(--card)}
+  .drop.over{border-color:var(--accent);color:var(--text)}
+  .btn{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;font:inherit;cursor:pointer}
+  .btn:disabled{opacity:.5;cursor:default}
+  .btn.danger{background:var(--danger)}
+  .row{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-top:6px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .card img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;background:var(--line)}
+  .meta{padding:10px 12px;font-size:13px;color:var(--mute)}
+  .meta b{color:var(--text);font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta .acts{display:flex;gap:8px;margin-top:8px}
+  .meta a,.meta button{font:inherit;font-size:13px}
+  .link{background:none;border:0;color:var(--accent);padding:0;cursor:pointer;text-decoration:underline}
+  .previews{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:14px}
+  .previews img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+  .msg{margin-top:12px;font-size:14px}.ok{color:#3fb950}.err{color:var(--danger)}
+  .empty{color:var(--mute);padding:30px 0;text-align:center}
+  code{background:var(--card);border:1px solid var(--line);padding:2px 6px;border-radius:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ScreenBlanket Wallpapers</h1>
+  <nav id="tabs">
+    <button data-t="upload" class="on">1. Upload</button>
+    <button data-t="see">2. See</button>
+    <button data-t="delete">3. Delete</button>
+  </nav>
+</header>
+<main>
+  <section id="upload" class="on">
+    <div class="drop" id="drop">Drop images here or click to choose<br><small>JPG, PNG, WebP. Up to 10 MB each.</small></div>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+    <div class="previews" id="previews"></div>
+    <div class="row"><button class="btn" id="go" disabled>Upload</button><span id="umsg" class="msg"></span></div>
+    <p class="msg" style="color:var(--mute)">JSON of all links and dates: <a href="/api/wallpapers/links" target="_blank"><code>/api/wallpapers/links</code></a></p>
+  </section>
+  <section id="see"><div class="grid" id="seeGrid"></div></section>
+  <section id="delete">
+    <p class="msg" style="color:var(--mute);margin-top:0">Deleting removes the image from Cloudinary permanently and from the database.</p>
+    <div class="grid" id="delGrid"></div>
+  </section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let picked=[];
+const fmt=iso=>new Date(iso).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#tabs button,section').forEach(e=>e.classList.remove('on'));
+  b.classList.add('on'); $('#'+b.dataset.t).classList.add('on');
+  if(b.dataset.t!=='upload') load();
+});
+
+const drop=$('#drop'),input=$('#file');
+drop.onclick=()=>input.click();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');pick(e.dataTransfer.files)};
+input.onchange=()=>pick(input.files);
+function pick(list){
+  picked=[...list].filter(f=>f.type.startsWith('image/'));
+  $('#previews').innerHTML=picked.map(f=>`<img src="${URL.createObjectURL(f)}">`).join('');
+  $('#go').disabled=!picked.length; $('#umsg').textContent='';
+}
+$('#go').onclick=async()=>{
+  const fd=new FormData(); picked.forEach(f=>fd.append('files',f));
+  $('#go').disabled=true; $('#umsg').className='msg'; $('#umsg').textContent='Uploading...';
+  try{
+    const r=await fetch('/api/wallpapers',{method:'POST',body:fd}); const j=await r.json();
+    if(!r.ok) throw new Error(JSON.stringify(j.detail));
+    $('#umsg').className='msg ok';
+    $('#umsg').textContent=`Uploaded ${j.uploaded.length} image(s)`+(j.errors.length?`, ${j.errors.length} failed`:'');
+    picked=[];$('#previews').innerHTML='';input.value='';
+  }catch(e){$('#umsg').className='msg err';$('#umsg').textContent='Failed: '+e.message;$('#go').disabled=false}
+};
+
+async function load(){
+  const r=await fetch('/api/wallpapers'); const j=await r.json();
+  const empty='<div class="empty">No wallpapers yet.</div>';
+  $('#seeGrid').innerHTML=j.items.length?j.items.map(i=>`
+    <div class="card"><a href="${esc(i.url)}" target="_blank"><img loading="lazy" src="${esc(i.url)}"></a>
+    <div class="meta"><b>${esc(i.original_filename||i.public_id)}</b>${fmt(i.uploaded_at)}<br>${i.width||'?'}x${i.height||'?'}</div></div>`).join(''):empty;
+  $('#delGrid').innerHTML=j.items.length?j.items.map(i=>`
+    <div class="card"><img loading="lazy" src="${esc(i.url)}">
+    <div class="meta"><b>${esc(i.original_filename||i.public_id)}</b>${fmt(i.uploaded_at)}
+    <div class="acts"><button class="btn danger" data-id="${i.id}">Delete</button></div></div></div>`).join(''):empty;
+}
+$('#delGrid').onclick=async e=>{
+  const b=e.target.closest('button[data-id]'); if(!b) return;
+  if(!confirm('Delete this image permanently?')) return;
+  b.disabled=true; b.textContent='Deleting...';
+  const r=await fetch('/api/wallpapers/'+b.dataset.id,{method:'DELETE'});
+  if(r.ok) load(); else {b.disabled=false;b.textContent='Delete';alert('Delete failed: '+(await r.text()))}
+};
+</script>
+</body>
+</html>
